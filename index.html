@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>2027 跨年粒子 · 告别过往，奔赴 2027</title>
+  <script async src="https://cdn.jsdelivr.net/npm/@tencent-ai/workbuddy-analytics@latest/lib/analytics.global.js"></script>
+  <style>
+    :root { color-scheme: dark; --bg:#08040f; --panel:#140b22; --line:#3a2352; --text:#f8efff; --muted:#b99fd0; --accent:#ff4e9e; }
+    * { box-sizing:border-box; }
+    body { margin:0; min-height:100vh; background:var(--bg); color:var(--text); font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif; display:flex; flex-direction:column; align-items:center; padding:20px 16px 32px; }
+    .wrap { width:min(1280px,100%); }
+    header { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; }
+    h1 { font-size:20px; font-weight:600; margin:0; letter-spacing:.5px; }
+    h1 span { color:var(--accent); }
+    .sub { color:var(--muted); font-size:13px; margin-top:4px; }
+    .actions { display:flex; flex-wrap:wrap; gap:8px; }
+    a,button { border:1px solid var(--line); background:var(--panel); color:var(--text); border-radius:10px; padding:8px 14px; font-size:13px; text-decoration:none; cursor:pointer; font-family:inherit; transition:border-color .2s,transform .1s; }
+    a:hover,button:hover { border-color:var(--accent); }
+    button:active { transform:translateY(1px); }
+    .primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+    .stage { border:1px solid var(--line); border-radius:16px; overflow:hidden; background:#000; box-shadow:0 18px 60px rgba(0,0,0,.45); }
+    canvas { display:block; width:100%; height:auto; aspect-ratio:16/9; }
+    footer { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; margin-top:12px; color:var(--muted); font-size:12px; }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>2027 跨年粒子 <span>· 告别过往，奔赴 2027</span></h1>
+      <div class="sub">彩色粒子爱心 · 数字雨 · 倒计时 · 祝福语聚散</div>
+    </div>
+    <div class="actions">
+      <button id="toggle" class="primary">暂停</button>
+      <button id="replay">重播</button>
+      <a href="newYear1.py" download>下载 Python 源码</a>
+      <a href="https://github.com/Sun-p-gif/newyear-particles-2027" target="_blank" rel="noopener">GitHub 仓库</a>
+    </div>
+  </header>
+  <div class="stage"><canvas id="screen" width="1280" height="720"></canvas></div>
+  <footer><span>空格 暂停/继续 · R 重播</span><span>浏览器实时渲染版 · 源码与 Python 一致</span></footer>
+</div>
+<script>
+(() => {
+  const W = 1280, H = 720, FPS = 60;
+  const N = 4400, HN = 1800, GN = 220, RAIN_COLS = 82;
+  const HS = 14.5, HOLD = 1.25, BURST = .45, GATHER = .62, FINAL = 3.5;
+  const SEQUENCE = [
+    ['num','3'],['num','2'],['num','1'],
+    ['text','2026落幕'],['text','2027登场'],['text','愿我们'],['text','新的一年'],
+    ['text','平安喜乐'],['text','万事顺遂'],['text','财源广进'],
+    ['text','烦恼清零'],['text','不负韶华'],['text','凡是过往'],['text','皆为序章']
+  ];
+  const canvas = document.getElementById('screen'), ctx = canvas.getContext('2d');
+  const off = document.createElement('canvas'), octx = off.getContext('2d', {willReadFrequently:true});
+  const small = document.createElement('canvas'); small.width = W; small.height = H;
+  const sctx = small.getContext('2d', {willReadFrequently:true});
+  const rnd = (a,b) => a + Math.random()*(b-a);
+  const clamp = (v,a,b) => Math.max(a,Math.min(b,v));
+  const easeOut = t => 1 - Math.pow(1-clamp(t,0,1),3);
+  const TAU = Math.PI*2;
+
+  function heart(t, scale, cx, cy) {
+    const x = 16*Math.pow(Math.sin(t),3);
+    const y = -(13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t));
+    return [cx+x*scale, cy+y*scale];
+  }
+  const ARC_N = 1440, ts = [], cum = [0];
+  let xy = [];
+  for (let i=0;i<=ARC_N;i++) { const t=i/ARC_N*TAU; ts.push(t); xy.push(heart(t,1,0,0)); }
+  for (let i=1;i<xy.length;i++) cum.push(cum[i-1]+Math.hypot(xy[i][0]-xy[i-1][0],xy[i][1]-xy[i-1][1]));
+  const ARC_LEN = cum[cum.length-1];
+  function heartTAtArc(u) {
+    const target = ((u%1)+1)%1*ARC_LEN;
+    let lo=0, hi=cum.length-1;
+    while (lo<hi) { const mid=(lo+hi)>>1; if (cum[mid]<target) lo=mid+1; else hi=mid; }
+    const i=Math.max(1,lo), seg=cum[i]-cum[i-1], k=seg<=0?0:(target-cum[i-1])/seg;
+    return ts[i-1]+(ts[i]-ts[i-1])*k;
+  }
+  function hsvToRgb(h,s,v) {
+    const i=Math.floor(h*6), f=h*6-i, p=v*(1-s), q=v*(1-f*s), t=v*(1-(1-f)*s);
+    const c=[[v,t,p],[q,v,p],[p,v,t],[p,q,v],[t,p,v],[v,p,q]][i%6];
+    return [Math.round(c[0]*255),Math.round(c[1]*255),Math.round(c[2]*255)];
+  }
+  function warmColor(u,now,shift=0) {
+    const h = (.80 + .24*u + .025*Math.sin(now*.65+u*6.28) + shift*.5) % 1;
+    return hsvToRgb(h,.72,1);
+  }
+  function glow(color,radius) {
+    const c=document.createElement('canvas'); c.width=c.height=radius*2;
+    const g=c.getContext('2d');
+    for (let r=radius;r>0;r--) {
+      const a=Math.round(110*Math.pow(1-r/radius,1.6));
+      g.fillStyle=`rgba(${color[0]},${color[1]},${color[2]},${a/255})`;
+      g.beginPath(); g.arc(radius,radius,r,0,TAU); g.fill();
+    }
+    g.fillStyle=`rgba(${color[0]},${color[1]},${color[2]},.86)`;
+    g.beginPath(); g.arc(radius,radius,1,0,TAU); g.fill();
+    return c;
+  }
+  const glowW = glow([255,255,255],7);
+
+  function makeNebula() {
+    const c=document.createElement('canvas'); c.width=W; c.height=H;
+    const g=c.getContext('2d');
+    for (const [x,y,r,col,a] of [[W*.28,H*.38,260,'110,55,175',.22],[W*.72,H*.45,240,'55,115,200',.20],[W*.5,H*.88,340,'110,45,130',.16]]) {
+      const gr=g.createRadialGradient(x,y,0,x,y,r);
+      gr.addColorStop(0,`rgba(${col},${a})`); gr.addColorStop(1,`rgba(${col},0)`);
+      g.fillStyle=gr; g.fillRect(x-r,y-r,r*2,r*2);
+    }
+    return c;
+  }
+  const nebula = makeNebula();
+
+  function sampleText(text,kind,count) {
+    let size = kind==='num'?275:(text.length<=4?208:188), ss=2;
+    off.width=W*ss; off.height=H*ss;
+    let font = `900 ${size*ss}px "Microsoft YaHei","PingFang SC",sans-serif`;
+    octx.clearRect(0,0,off.width,off.height); octx.font=font;
+    let m=octx.measureText(text), tw=m.width, th=size*ss*1.15;
+    if (tw > W*.86*ss) { size=Math.max(90,Math.floor(size*W*.86*ss/tw)); font=`900 ${size*ss}px "Microsoft YaHei","PingFang SC",sans-serif`; octx.font=font; m=octx.measureText(text); tw=m.width; }
+    octx.textBaseline='middle'; octx.fillStyle='#fff';
+    octx.fillText(text,(W*ss-tw)/2,H*ss/2-10*ss);
+    sctx.clearRect(0,0,W,H); sctx.imageSmoothingQuality='high';
+    sctx.drawImage(off,0,0,W,H);
+    const data=sctx.getImageData(0,0,W,H).data, step=kind==='text'?2:3, pts=[];
+    for (let y=0;y<H;y+=step) for (let x=0;x<W;x+=step) if (data[(y*W+x)*4+3]>105) pts.push([x,y]);
+    if (!pts.length) return Array.from({length:count},()=>[W/2,H/2]);
+    for (let i=pts.length-1;i>0;i--) { const j=Math.floor(Math.random()*(i+1)); [pts[i],pts[j]]=[pts[j],pts[i]]; }
+    const out=[];
+    for (let i=0;i<count;i++) { const p=pts[i%pts.length]; out.push(i<pts.length?p:[p[0]+rnd(-step,step),p[1]+rnd(-step,step)]); }
+    return out;
+  }
+
+  function makeRain() {
+    const cols=[]; const chars='0123456789ABCDEF#$%&*+<>'; const gap=W/RAIN_COLS;
+    for (let i=0;i<RAIN_COLS;i++) {
+      const len=Math.floor(rnd(12,34));
+      cols.push({x:i*gap+rnd(-3,3),y:rnd(-H,H),sp:rnd(2.5,6),chars:Array.from({length:len},()=>chars[Math.floor(Math.random()*chars.length)]),pink:Math.random()<.72,alpha:Math.floor(rnd(90,190))});
+    }
+    return cols;
+  }
+  function drawRain(cols,dt) {
+    ctx.font='15px Consolas,monospace'; ctx.textBaseline='top';
+    for (const c of cols) {
+      c.y += c.sp*dt*20;
+      if (c.y-c.chars.length*17>H+20) { c.y=rnd(-300,-20); c.chars=c.chars.map(()=>c.chars[Math.floor(Math.random()*c.chars.length)]); c.pink=Math.random()<.72; }
+      else if (Math.random()<.05) c.chars[Math.floor(Math.random()*c.chars.length)]='0123456789ABCDEF#$%&*+<>'[Math.floor(Math.random()*24)];
+      const col=c.pink?'255,150,205':'120,190,255';
+      for (let i=0;i<c.chars.length;i++) {
+        const yy=c.y-i*17;
+        if (yy>-20&&yy<H+20) {
+          const a=Math.round(c.alpha*Math.pow(1-i/c.chars.length,1.35));
+          if (a>8) { ctx.fillStyle=`rgba(${col},${a/255})`; ctx.fillText(c.chars[i],c.x,yy); }
+        }
+      }
+    }
+  }
+
+  class Card {
+    constructor() {
+      this.particles=Array.from({length:N},()=>({x:rnd(0,W),y:rnd(0,H),sx:0,sy:0,tx:0,ty:0,vx:0,vy:0,size:[2,2,2,3,3,4][Math.floor(Math.random()*6)],tint:Math.random()}));
+      this.heart=[];
+      for (let i=0;i<HN;i++) {
+        const u=(i+rnd(-.45,.45))/HN, a=rnd(0,TAU), r=rnd(0,24), period=rnd(6,10), depth=Math.random();
+        this.heart.push({u,t:heartTAtArc(u),radial:rnd(.94,1.08),size:depth>.86?4:(depth>.55?3:(depth>.18?2:1)),p0:[W/2+Math.cos(a)*r,H/2+Math.sin(a)*r],curve:rnd(-.48,.48),travel:rnd(1.05,1.85),launch:rnd(0,.55),period,firstRecycle:2.7+rnd(0,period),phase:rnd(0,TAU),hueShift:rnd(-.07,.07),sparkle:Math.random()<.11,front:Math.random()<.30});
+      }
+      this.gravity=Array.from({length:GN},()=>({angle:rnd(0,TAU),radius:rnd(90,235),period:rnd(2.2,4.2),offset:Math.random(),spin:rnd(1.2,2.6),size:Math.random()<.5?1:2,hueShift:rnd(-.05,.08)}));
+      this.whiteHeart=Array.from({length:N},(_,i)=>{const [x,y]=heart(heartTAtArc((i+rnd(-.4,.4))/N),HS*1.02,W/2,H/2);return [x,y];});
+      this.rain=makeRain();
+      this.steps=SEQUENCE.map(([k,v])=>[k,v,sampleText(v,k,N)]);
+      this.reset();
+    }
+    reset() { this.idx=0; this.mode='gather'; this.timer=0; this.setTarget(this.steps[0][2]); }
+    setTarget(target) { this.particles.forEach((p,i)=>{const [tx,ty]=target[i];p.sx=p.x;p.sy=p.y;p.tx=tx;p.ty=ty;}); }
+    burst() { for (const p of this.particles) { const a=Math.atan2(p.y-H/2,p.x-W/2)+rnd(-.7,.7), sp=rnd(7,22); p.vx=Math.cos(a)*sp; p.vy=Math.sin(a)*sp; } }
+    update(dt) {
+      this.timer += dt;
+      const dur={gather:GATHER,hold:HOLD,burst:BURST,final_gather:GATHER,final_hold:FINAL}[this.mode];
+      if (this.timer>=dur) {
+        this.timer-=dur;
+        if (this.mode==='gather') this.mode='hold';
+        else if (this.mode==='hold') {
+          if (this.idx<this.steps.length-1) { this.mode='burst'; this.burst(); }
+          else { this.mode='final_gather'; this.setTarget(this.whiteHeart); this.timer=0; }
+        } else if (this.mode==='burst') { this.idx++; this.setTarget(this.steps[this.idx][2]); this.mode='gather'; }
+        else if (this.mode==='final_gather') this.mode='final_hold';
+      }
+      if (this.mode==='gather'||this.mode==='final_gather') {
+        const p=easeOut(this.timer/GATHER);
+        for (const q of this.particles) { q.x=q.sx+(q.tx-q.sx)*p; q.y=q.sy+(q.ty-q.sy)*p; }
+      } else if (this.mode==='hold'||this.mode==='final_hold') {
+        const t=nowSec*1;
+        for (const q of this.particles) { q.x=q.tx+Math.sin(t*2.2+q.tint*9)*.9; q.y=q.ty+Math.cos(t*1.8+q.tint*7)*.9; }
+      } else if (this.mode==='burst') {
+        for (const q of this.particles) { q.x+=q.vx*dt*60; q.y+=q.vy*dt*60; q.vy+=.14*dt*60; }
+      }
+    }
+    drawGravity(now) {
+      for (const g of this.gravity) {
+        const u=(now/g.period+g.offset)%1, rad=g.radius*(1-u*u), ang=g.angle+u*g.spin*TAU;
+        const x=W/2+Math.cos(ang)*rad, y=H/2+Math.sin(ang)*rad;
+        if (x>=0&&x<W&&y>=0&&y<H) {
+          const col=warmColor((ang%TAU)/TAU,now,g.hueShift), fade=Math.min(1,u*5)*(1-u)*.62;
+          ctx.fillStyle=`rgba(${col[0]},${col[1]},${col[2]},${fade})`;
+          ctx.beginPath(); ctx.arc(x,y,g.size,0,TAU); ctx.fill();
+        }
+      }
+    }
+    drawHeartLayer(now,front) {
+      const beat=1+.030*Math.sin(now*2.4)+.010*Math.sin(now*4.8+.6), cx=W/2, cy=H/2;
+      for (const p of this.heart) {
+        if (p.front!==front) continue;
+        const tremble=1+.016*Math.sin(now*2.7+p.phase)+.010*Math.sin(p.t*9-now*3.4+p.phase);
+        let [tx,ty]=heart(p.t,HS*p.radial*beat*tremble,cx,cy), fade=1, moving=false, prog=1;
+        if (now<p.firstRecycle) {
+          const age=now-p.launch; if (age<0) continue;
+          prog=easeOut(age/p.travel); moving=prog<1;
+        } else {
+          const cyc=(now-p.firstRecycle)%p.period;
+          if (cyc<p.travel) { prog=easeOut(cyc/p.travel); moving=true; }
+          else {
+            const evap=p.period-.7;
+            if (cyc>evap) { fade=Math.max(0,1-(cyc-evap)/.7); const dx=tx-cx,dy=ty-cy,d=Math.max(1,Math.hypot(dx,dy)); tx+=dx/d*(1-fade)*20; ty+=dy/d*(1-fade)*20; }
+          }
+        }
+        const [p0x,p0y]=p.p0, dx=tx-cx, dy=ty-cy, dist=Math.max(1,Math.hypot(dx,dy)), nx=-dy/dist, ny=dx/dist;
+        const p1x=cx+dx*1.30+nx*p.curve*dist*.62, p1y=cy+dy*1.30+ny*p.curve*dist*.62;
+        let x,y;
+        if (moving) { const iv=1-prog; x=iv*iv*p0x+2*iv*prog*p1x+prog*prog*tx; y=iv*iv*p0y+2*iv*prog*p1y+prog*prog*ty; }
+        else { x=tx+Math.sin(now*4.2+p.phase)*.8; y=ty+Math.cos(now*3.7+p.phase)*.8; }
+        const ix=Math.round(x), iy=Math.round(y);
+        if (fade<=.02||ix<0||ix>=W||iy<0||iy>=H) continue;
+        const color=p.sparkle?[255,245,252]:warmColor(p.u,now,p.hueShift), sz=p.size;
+        if (moving) {
+          for (const [k,strength] of [[2,.28],[1,.52]]) {
+            const pk=Math.max(0,prog-k*.075), ik=1-pk;
+            const bx=Math.round(ik*ik*p0x+2*ik*pk*p1x+pk*pk*tx), by=Math.round(ik*ik*p0y+2*ik*pk*p1y+pk*pk*ty);
+            if (bx>=0&&bx<W&&by>=0&&by<H) { ctx.fillStyle=`rgba(${color[0]},${color[1]},${color[2]},${strength*fade})`; ctx.beginPath(); ctx.arc(bx,by,Math.max(1,sz-1),0,TAU); ctx.fill(); }
+          }
+        }
+        if (sz>=3) ctx.drawImage(glowW,ix-7,iy-7);
+        ctx.fillStyle=`rgba(${color[0]},${color[1]},${color[2]},${fade})`;
+        ctx.beginPath(); ctx.arc(ix,iy,sz,0,TAU); ctx.fill();
+        if (sz>=3&&fade>.4) { ctx.fillStyle='rgba(255,244,250,.9)'; ctx.beginPath(); ctx.arc(ix-1,iy-1,1,0,TAU); ctx.fill(); }
+      }
+    }
+    draw(now,dt) {
+      ctx.fillStyle=`rgba(0,0,5,${this.mode==='burst'?.16:.59})`; ctx.fillRect(0,0,W,H);
+      ctx.drawImage(nebula,0,0);
+      drawRain(this.rain,dt);
+      ctx.fillStyle='rgb(28,18,40)'; ctx.fillRect(0,H-26,W,26);
+      ctx.fillStyle='rgb(90,55,110)'; ctx.fillRect(0,H-26,W,1);
+      this.drawGravity(now);
+      this.drawHeartLayer(now,false);
+      const alpha=this.mode==='burst'?Math.max(0,1-this.timer/BURST):1;
+      for (const q of this.particles) {
+        const x=Math.round(q.x), y=Math.round(q.y);
+        if (x<0||x>=W||y<0||y>=H) continue;
+        const c=q.tint<.92?[255,255,255]:[255,218,239];
+        if (alpha<1) ctx.fillStyle=`rgba(${c[0]},${c[1]},${c[2]},${alpha})`; else ctx.fillStyle=`rgb(${c[0]},${c[1]},${c[2]})`;
+        if (q.size>=2) ctx.drawImage(glowW,x-9,y-9);
+        ctx.beginPath(); ctx.arc(x,y,q.size,0,TAU); ctx.fill();
+      }
+      this.drawHeartLayer(now,true);
+    }
+  }
+
+  const card=new Card(); let paused=false, elapsed=0, last=performance.now(), nowSec=0;
+  function frame(t) {
+    const dt=Math.min((t-last)/1000,.05); last=t;
+    if (!paused) { nowSec+=dt; elapsed+=dt; card.update(dt); }
+    card.draw(nowSec,dt);
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+  const toggle=document.getElementById('toggle'), replay=document.getElementById('replay');
+  function togglePause() { paused=!paused; toggle.textContent=paused?'继续':'暂停'; }
+  toggle.onclick=togglePause;
+  replay.onclick=()=>{ card.reset(); elapsed=0; nowSec=0; paused=false; toggle.textContent='暂停'; };
+  addEventListener('keydown',e=>{ if (e.code==='Space') { e.preventDefault(); togglePause(); } else if (e.key.toLowerCase()==='r') replay.click(); });
+})();
+</script>
+</body>
+</html>
